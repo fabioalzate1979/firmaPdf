@@ -126,20 +126,20 @@
 </head>
 <body>
 
-<div class="cursor-tooltip hidden" id="cursor-tooltip">Haz clic para colocar firma aquí</div>
+<div class="cursor-tooltip hidden" id="cursor-tooltip">Haz clic para colocar firma aqu&iacute;</div>
 
 <header>
   <div class="logo">
-    <div class="logo-icon">✍</div>
+    <div class="logo-icon">&#9997;</div>
     Firmador de Acta
   </div>
   <div class="step-bar">
     <div class="step-item active" id="step1"><div class="step-dot">1</div>Cargar PDF</div>
-    <span class="step-arrow">›</span>
+    <span class="step-arrow">&rsaquo;</span>
     <div class="step-item" id="step2"><div class="step-dot">2</div>Dibujar firma</div>
-    <span class="step-arrow">›</span>
+    <span class="step-arrow">&rsaquo;</span>
     <div class="step-item" id="step3"><div class="step-dot">3</div>Colocar en PDF</div>
-    <span class="step-arrow">›</span>
+    <span class="step-arrow">&rsaquo;</span>
     <div class="step-item" id="step4"><div class="step-dot">4</div>Descargar</div>
   </div>
 </header>
@@ -149,9 +149,9 @@
   <!-- Upload -->
   <div class="card" id="upload-section">
     <div class="upload-zone" id="upload-zone">
-      <div class="upload-icon-wrap">📄</div>
-      <div class="upload-title">Carga el Acta de Concertación</div>
-      <div class="upload-sub">Arrastra el PDF aquí o haz clic para seleccionarlo</div>
+      <div class="upload-icon-wrap">&#128196;</div>
+      <div class="upload-title">Carga el Acta de Concertaci&oacute;n</div>
+      <div class="upload-sub">Arrastra el PDF aqu&iacute; o haz clic para seleccionarlo</div>
       <div class="upload-btn-label">Seleccionar PDF</div>
     </div>
     <input type="file" id="file-input" accept=".pdf">
@@ -161,19 +161,19 @@
   <div class="card hidden" id="viewer-section">
     <div class="viewer-toolbar">
       <div class="page-nav">
-        <button id="prev-page" title="Página anterior">‹</button>
-        <span>Página <strong id="page-num">1</strong> de <strong id="page-total">1</strong></span>
-        <button id="next-page" title="Página siguiente">›</button>
+        <button id="prev-page" title="P&aacute;gina anterior">&lsaquo;</button>
+        <span>P&aacute;gina <strong id="page-num">1</strong> de <strong id="page-total">1</strong></span>
+        <button id="next-page" title="P&aacute;gina siguiente">&rsaquo;</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-ghost btn-sm" id="change-file">Cambiar archivo</button>
-        <button class="btn btn-sm" id="draw-sig-btn">✏ Dibujar firma</button>
-        <button class="btn btn-primary btn-sm hidden" id="place-mode-btn">📌 Colocar firma en PDF</button>
+        <button class="btn btn-sm" id="draw-sig-btn">&#9998; Dibujar firma</button>
+        <button class="btn btn-primary btn-sm hidden" id="place-mode-btn">&#128204; Colocar firma en PDF</button>
       </div>
     </div>
 
     <div id="place-hint" class="mode-banner hidden">
-      <span>📌</span>
+      <span>&#128204;</span>
       <span><strong>Modo colocar:</strong> haz clic en el PDF donde quieres poner tu firma. Presiona <kbd style="background:rgba(45,91,227,0.15);border-radius:4px;padding:1px 5px;font-size:11px;">Esc</kbd> para cancelar.</span>
     </div>
 
@@ -205,11 +205,11 @@
     </div>
     <div class="sig-pad-container">
       <canvas id="sig-canvas"></canvas>
-      <div class="sig-placeholder" id="sig-hint">✍ Firma aquí</div>
+      <div class="sig-placeholder" id="sig-hint">&#9997; Firma aqu&iacute;</div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
       <button class="btn" id="cancel-sig">Cancelar</button>
-      <button class="btn btn-primary" id="apply-sig">Usar esta firma →</button>
+      <button class="btn btn-primary" id="apply-sig">Usar esta firma &rarr;</button>
     </div>
   </div>
 
@@ -221,7 +221,7 @@
         <p id="sig-summary">Firma colocada correctamente.</p>
       </div>
       <button class="btn-download" id="download-btn">
-        <span>⬇</span> Descargar Acta firmada
+        <span>&#11015;</span> Descargar Acta firmada
       </button>
     </div>
   </div>
@@ -231,72 +231,169 @@
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
+// ============================================================
+// SHARED UTILITIES
+// ============================================================
+
+/** DOM element by id (cached shorthand) */
+const $ = id => document.getElementById(id);
+
+/** Show one or more elements by id */
+function show(...ids) {
+  ids.forEach(id => $(id).classList.remove('hidden'));
+}
+
+/** Hide one or more elements by id */
+function hide(...ids) {
+  ids.forEach(id => $(id).classList.add('hidden'));
+}
+
+/**
+ * Convert a pointer/touch/mouse event to canvas-space coordinates.
+ * Works for any canvas element regardless of CSS scaling.
+ */
+function canvasCoords(canvas, e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const src = e.touches ? e.touches[0] : e;
+  return {
+    x: (src.clientX - rect.left) * scaleX,
+    y: (src.clientY - rect.top) * scaleY
+  };
+}
+
+/**
+ * Attach unified pointer (mouse + touch) drawing handlers to a canvas.
+ * Returns a controller with `isDrawing` state for external checks.
+ */
+function attachDrawHandlers(canvas, { onStart, onMove, onEnd }) {
+  const state = { isDrawing: false };
+
+  function begin(e) {
+    if (e.cancelable) e.preventDefault();
+    state.isDrawing = true;
+    onStart(canvasCoords(canvas, e));
+  }
+  function move(e) {
+    if (e.cancelable) e.preventDefault();
+    if (!state.isDrawing) return;
+    onMove(canvasCoords(canvas, e));
+  }
+  function end() {
+    state.isDrawing = false;
+    if (onEnd) onEnd();
+  }
+
+  canvas.addEventListener('mousedown', begin);
+  canvas.addEventListener('mousemove', move);
+  canvas.addEventListener('mouseup', end);
+  canvas.addEventListener('mouseleave', end);
+  canvas.addEventListener('touchstart', begin, { passive: false });
+  canvas.addEventListener('touchmove', move, { passive: false });
+  canvas.addEventListener('touchend', end);
+
+  return state;
+}
+
+/**
+ * Set up a file drop zone with click-to-browse and drag-and-drop.
+ * Registers listeners only once.
+ */
+function setupDropZone(zone, input, onFile) {
+  zone.addEventListener('click', () => input.click());
+  input.addEventListener('change', e => { if (e.target.files[0]) onFile(e.target.files[0]); });
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('dragover');
+    if (e.dataTransfer.files[0]?.type === 'application/pdf') onFile(e.dataTransfer.files[0]);
+  });
+}
+
+/**
+ * Trim transparent pixels from a canvas and return a new, cropped canvas.
+ */
+function trimCanvas(src) {
+  const ctx = src.getContext('2d');
+  const d = ctx.getImageData(0, 0, src.width, src.height);
+  let x0 = src.width, y0 = src.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < src.height; y++)
+    for (let x = 0; x < src.width; x++)
+      if (d.data[(y * src.width + x) * 4 + 3] > 10) {
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+  const pad = 8;
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad);
+  x1 = Math.min(src.width, x1 + pad); y1 = Math.min(src.height, y1 + pad);
+  const w = x1 - x0 || 80, h = y1 - y0 || 40;
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  out.getContext('2d').drawImage(src, x0, y0, w, h, 0, 0, w, h);
+  return out;
+}
+
+// ============================================================
+// APPLICATION STATE
+// ============================================================
+
 const SCALE = 1.8;
 let pdfDoc = null, pdfBytes = null, currentPage = 1, totalPages = 1;
 let signatures = [];
 let pendingSigDataUrl = null;
 let pendingSigNaturalW = 0, pendingSigNaturalH = 0;
 let placingMode = false;
-let sigDrawing = false, sigHasMark = false, sigCtx = null;
-
-const $ = id => document.getElementById(id);
-
-const uploadZone = $('upload-zone');
-const fileInput = $('file-input');
-
-if (uploadZone && fileInput) {
-  uploadZone.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
-
-  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
-  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
-  uploadZone.addEventListener('drop', e => {
-    e.preventDefault(); uploadZone.classList.remove('dragover');
-    if (e.dataTransfer.files[0]?.type === 'application/pdf') loadFile(e.dataTransfer.files[0]);
-  });
-}
+let sigHasMark = false, sigCtx = null;
 
 const pdfCanvas = $('pdf-canvas');
 const overlayCanvas = $('overlay-canvas');
 const sigCanvas = $('sig-canvas');
 const tooltip = $('cursor-tooltip');
 
-// ---- Upload ----
-uploadZone.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
-uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
-uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
-uploadZone.addEventListener('drop', e => {
-  e.preventDefault(); uploadZone.classList.remove('dragover');
-  if (e.dataTransfer.files[0]?.type === 'application/pdf') loadFile(e.dataTransfer.files[0]);
-});
+// ============================================================
+// UPLOAD HANDLING (single registration via shared utility)
+// ============================================================
+
+setupDropZone($('upload-zone'), $('file-input'), loadFile);
+
+async function loadFile(file) {
+  const buf = await file.arrayBuffer();
+  pdfBytes = new Uint8Array(buf);
+  pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes }).promise;
+  totalPages = pdfDoc.numPages;
+  currentPage = 1;
+  $('page-total').textContent = totalPages;
+  hide('upload-section');
+  show('viewer-section');
+  await renderPage(currentPage);
+  setStep(2);
+}
 
 async function loadDefaultPDF() {
   try {
-    const response = await fetch('acta.pdf'); // Asegúrate que el nombre sea exacto
-    if (!response.ok) throw new Error("No se encontró el archivo acta.pdf");
-    
+    const response = await fetch('acta.pdf');
+    if (!response.ok) throw new Error("No se encontr\u00f3 el archivo acta.pdf");
     const existingPdfBytes = await response.arrayBuffer();
     pdfBytes = new Uint8Array(existingPdfBytes);
     pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes }).promise;
-
     totalPages = pdfDoc.numPages;
-    currentPage = totalPages; // Se posiciona en la última página (común en actas)
-
+    currentPage = totalPages;
     $('page-total').textContent = totalPages;
-    
-    // Ocultar carga y mostrar visor
-    if ($('upload-section')) $('upload-section').classList.add('hidden');
-    $('viewer-section').classList.remove('hidden');
-
+    hide('upload-section');
+    show('viewer-section');
     await renderPage(currentPage);
     setStep(2);
   } catch (err) {
     console.error("Error cargando PDF por defecto:", err);
-    // Si falla la carga automática, mostramos el selector manual
-    if ($('upload-section')) $('upload-section').classList.remove('hidden');
+    show('upload-section');
   }
 }
+
+// ============================================================
+// PDF RENDERING
+// ============================================================
 
 async function renderPage(n) {
   const page = await pdfDoc.getPage(n);
@@ -331,20 +428,21 @@ $('next-page').addEventListener('click', () => { if (currentPage < totalPages) {
 $('change-file').addEventListener('click', () => {
   pdfDoc = null; pdfBytes = null; signatures = []; pendingSigDataUrl = null;
   exitPlaceMode();
-  $('viewer-section').classList.add('hidden');
-  $('download-section').classList.add('hidden');
-  $('sig-section').classList.add('hidden');
-  $('upload-section').classList.remove('hidden');
-  fileInput.value = '';
+  hide('viewer-section', 'download-section', 'sig-section');
+  show('upload-section');
+  $('file-input').value = '';
   setStep(1);
 });
 
-// ---- Signature drawing ----
+// ============================================================
+// SIGNATURE DRAWING (unified mouse+touch via shared utility)
+// ============================================================
+
 $('draw-sig-btn').addEventListener('click', openSigPad);
 
 function openSigPad() {
   exitPlaceMode();
-  $('sig-section').classList.remove('hidden');
+  show('sig-section');
   $('sig-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   initSigCanvas();
   clearSigPad();
@@ -373,80 +471,55 @@ function clearSigPad() {
   $('sig-hint').style.display = 'flex';
 }
 
+attachDrawHandlers(sigCanvas, {
+  onStart(pos) {
+    sigHasMark = true;
+    $('sig-hint').style.display = 'none';
+    applyCtxStyle();
+    sigCtx.beginPath();
+    sigCtx.moveTo(pos.x, pos.y);
+  },
+  onMove(pos) {
+    sigCtx.lineTo(pos.x, pos.y);
+    sigCtx.stroke();
+  }
+});
+
 $('clear-sig').addEventListener('click', clearSigPad);
 $('sig-color').addEventListener('input', applyCtxStyle);
 $('sig-size').addEventListener('input', e => {
   $('size-val').textContent = parseFloat(e.target.value).toFixed(1);
   applyCtxStyle();
 });
-
-function getSigPos(e) {
-  const rect = sigCanvas.getBoundingClientRect();
-  const sx = sigCanvas.width / rect.width, sy = sigCanvas.height / rect.height;
-  const src = e.touches ? e.touches[0] : e;
-  return { x: (src.clientX - rect.left) * sx, y: (src.clientY - rect.top) * sy };
-}
-sigCanvas.addEventListener('mousedown', e => {
-  sigDrawing = true; sigHasMark = true; $('sig-hint').style.display = 'none';
-  applyCtxStyle(); const p = getSigPos(e); sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y);
-});
-sigCanvas.addEventListener('mousemove', e => { if (!sigDrawing) return; const p = getSigPos(e); sigCtx.lineTo(p.x, p.y); sigCtx.stroke(); });
-sigCanvas.addEventListener('mouseup', () => sigDrawing = false);
-sigCanvas.addEventListener('mouseleave', () => sigDrawing = false);
-sigCanvas.addEventListener('touchstart', e => {
-  e.preventDefault(); sigDrawing = true; sigHasMark = true; $('sig-hint').style.display = 'none';
-  applyCtxStyle(); const p = getSigPos(e); sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y);
-}, { passive: false });
-sigCanvas.addEventListener('touchmove', e => {
-  e.preventDefault(); if (!sigDrawing) return; const p = getSigPos(e); sigCtx.lineTo(p.x, p.y); sigCtx.stroke();
-}, { passive: false });
-sigCanvas.addEventListener('touchend', () => sigDrawing = false);
-
-$('cancel-sig').addEventListener('click', () => { $('sig-section').classList.add('hidden'); });
+$('cancel-sig').addEventListener('click', () => hide('sig-section'));
 
 $('apply-sig').addEventListener('click', () => {
   if (!sigHasMark) {
     $('sig-hint').style.display = 'flex';
-    $('sig-hint').textContent = '⚠ Dibuja tu firma primero';
-    setTimeout(() => { $('sig-hint').textContent = '✍ Firma aquí'; }, 2000);
+    $('sig-hint').textContent = '\u26a0 Dibuja tu firma primero';
+    setTimeout(() => { $('sig-hint').textContent = '\u270d Firma aqu\u00ed'; }, 2000);
     return;
   }
   const trimmed = trimCanvas(sigCanvas);
   pendingSigNaturalW = trimmed.width;
   pendingSigNaturalH = trimmed.height;
   pendingSigDataUrl = trimmed.toDataURL('image/png');
-  $('sig-section').classList.add('hidden');
-  $('place-mode-btn').classList.remove('hidden');
+  hide('sig-section');
+  show('place-mode-btn');
   enterPlaceMode();
 });
 
-function trimCanvas(src) {
-  const ctx = src.getContext('2d');
-  const d = ctx.getImageData(0, 0, src.width, src.height);
-  let x0 = src.width, y0 = src.height, x1 = 0, y1 = 0;
-  for (let y = 0; y < src.height; y++)
-    for (let x = 0; x < src.width; x++)
-      if (d.data[(y * src.width + x) * 4 + 3] > 10) {
-        x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y);
-      }
-  const pad = 8;
-  x0=Math.max(0,x0-pad); y0=Math.max(0,y0-pad);
-  x1=Math.min(src.width,x1+pad); y1=Math.min(src.height,y1+pad);
-  const w=x1-x0||80, h=y1-y0||40;
-  const out = document.createElement('canvas');
-  out.width=w; out.height=h;
-  out.getContext('2d').drawImage(src, x0, y0, w, h, 0, 0, w, h);
-  return out;
-}
+// ============================================================
+// PLACE MODE (uses shared canvasCoords utility)
+// ============================================================
 
-// ---- Place mode ----
 $('place-mode-btn').addEventListener('click', enterPlaceMode);
 
 function enterPlaceMode() {
   if (!pendingSigDataUrl) { openSigPad(); return; }
   placingMode = true;
   overlayCanvas.style.cursor = 'crosshair';
-  $('place-hint').classList.remove('hidden');
+  show('place-hint');
   $('status-bar').textContent = 'Haz clic en la celda "Firma" correspondiente a tu nombre para colocar tu firma.';
   setStep(3);
 }
@@ -454,11 +527,10 @@ function enterPlaceMode() {
 function exitPlaceMode() {
   placingMode = false;
   overlayCanvas.style.cursor = 'default';
-  $('place-hint').classList.add('hidden');
+  hide('place-hint');
   tooltip.classList.add('hidden');
 }
 
-// Show tooltip on hover when in place mode
 overlayCanvas.addEventListener('mousemove', e => {
   if (!placingMode) return;
   tooltip.style.left = (e.clientX + 14) + 'px';
@@ -467,22 +539,14 @@ overlayCanvas.addEventListener('mousemove', e => {
 });
 overlayCanvas.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
 
-// Place on click
 overlayCanvas.addEventListener('click', e => {
   if (!placingMode || !pendingSigDataUrl) return;
-  const rect = overlayCanvas.getBoundingClientRect();
-  const scaleX = overlayCanvas.width / rect.width;
-  const scaleY = overlayCanvas.height / rect.height;
-  const cx = (e.clientX - rect.left) * scaleX; // canvas px
-  const cy = (e.clientY - rect.top) * scaleY;
+  const { x: cx, y: cy } = canvasCoords(overlayCanvas, e);
 
-  // Signature size on PDF (points): fit to roughly the cell height
-  // The signature column on this acta is about 60pt wide, 16pt tall per row
-  const sigW = 100; // PDF points
+  const sigW = 100;
   const ratio = pendingSigNaturalH / pendingSigNaturalW;
   const sigH = Math.min(sigW * ratio, 22);
 
-  // Convert from canvas px back to PDF points
   const pdfX = cx / SCALE - sigW / 2;
   const pdfY = cy / SCALE - sigH / 2;
 
@@ -496,21 +560,23 @@ overlayCanvas.addEventListener('click', e => {
   redrawOverlay();
   updateChips();
   updateDownload();
-  $('status-bar').textContent = `Firma colocada en página ${currentPage}. Puedes agregar más firmas o descargar el acta.`;
+  $('status-bar').textContent = `Firma colocada en p\u00e1gina ${currentPage}. Puedes agregar m\u00e1s firmas o descargar el acta.`;
   setStep(4);
 });
 
-// ESC cancels place mode
 document.addEventListener('keydown', e => { if (e.key === 'Escape') exitPlaceMode(); });
 
-// ---- Chips ----
+// ============================================================
+// SIGNATURE CHIPS
+// ============================================================
+
 function updateChips() {
   const container = $('placed-sigs');
   container.innerHTML = '';
   signatures.forEach((s, i) => {
     const chip = document.createElement('div');
     chip.className = 'sig-chip';
-    chip.innerHTML = `✓ Firma en p.${s.page} <button onclick="removeSig(${i})" title="Quitar">✕</button>`;
+    chip.innerHTML = `\u2713 Firma en p.${s.page} <button onclick="removeSig(${i})" title="Quitar">\u2715</button>`;
     container.appendChild(chip);
   });
 }
@@ -522,32 +588,37 @@ window.removeSig = function(i) {
   updateDownload();
 };
 
-// ---- Steps ----
+// ============================================================
+// STEP INDICATOR
+// ============================================================
+
 function setStep(n) {
-  [1,2,3,4].forEach(i => {
-    const el = $('step'+i);
-    el.classList.remove('active','done');
+  [1, 2, 3, 4].forEach(i => {
+    const el = $('step' + i);
+    el.classList.remove('active', 'done');
     if (i < n) el.classList.add('done');
     if (i === n) el.classList.add('active');
   });
 }
 
-// ---- Download ----
+// ============================================================
+// DOWNLOAD
+// ============================================================
+
 function updateDownload() {
-  const ds = $('download-section');
   if (signatures.length > 0) {
-    ds.classList.remove('hidden');
+    show('download-section');
     const pages = [...new Set(signatures.map(s => s.page))];
-    $('sig-summary').textContent = `${signatures.length} firma(s) en ${pages.length} página(s). Listo para descargar.`;
+    $('sig-summary').textContent = `${signatures.length} firma(s) en ${pages.length} p\u00e1gina(s). Listo para descargar.`;
     setStep(4);
   } else {
-    ds.classList.add('hidden');
+    hide('download-section');
   }
 }
 
 $('download-btn').addEventListener('click', async () => {
   const btn = $('download-btn');
-  btn.disabled = true; btn.innerHTML = '<span>⏳</span> Generando…';
+  btn.disabled = true; btn.innerHTML = '<span>\u231b</span> Generando\u2026';
   try {
     const { PDFDocument } = PDFLib;
     const doc = await PDFDocument.load(pdfBytes);
@@ -564,30 +635,21 @@ $('download-btn').addEventListener('click', async () => {
     const a = document.createElement('a');
     a.href = url; a.download = 'ACTA_firmada.pdf'; a.click();
     URL.revokeObjectURL(url);
-    btn.innerHTML = '<span>✓</span> ¡Descargado!';
-    setTimeout(() => { btn.innerHTML = '<span>⬇</span> Descargar Acta firmada'; btn.disabled = false; }, 3000);
+    btn.innerHTML = '<span>\u2713</span> \u00a1Descargado!';
+    setTimeout(() => { btn.innerHTML = '<span>\u2b07</span> Descargar Acta firmada'; btn.disabled = false; }, 3000);
   } catch (err) {
     console.error(err);
-    btn.innerHTML = '<span>⚠</span> Error al generar';
+    btn.innerHTML = '<span>\u26a0</span> Error al generar';
     btn.disabled = false;
   }
 });
 
+// ============================================================
+// INITIALIZATION
+// ============================================================
+
 window.addEventListener('resize', () => { if (!$('sig-section').classList.contains('hidden')) initSigCanvas(); });
-// Inicialización de eventos protegida
-window.addEventListener('load', () => {
-  const uploadZone = $('upload-zone');
-  const fileInput = $('file-input');
-
-  if (uploadZone && fileInput) {
-    uploadZone.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
-    // ... (resto de eventos de drag & drop)
-  }
-
-  // Ejecutar la carga automática al abrir la página
-  loadDefaultPDF();
-});
+window.addEventListener('load', () => loadDefaultPDF());
 </script>
 </body>
 </html>
