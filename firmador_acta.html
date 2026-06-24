@@ -4,8 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Firmador de Acta – UNAULA</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self' blob: data:;">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js" integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI" crossorigin="anonymous"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap');
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -241,35 +242,52 @@ let sigDrawing = false, sigHasMark = false, sigCtx = null;
 
 const $ = id => document.getElementById(id);
 
-const uploadZone = $('upload-zone');
-const fileInput = $('file-input');
-
-if (uploadZone && fileInput) {
-  uploadZone.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
-
-  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
-  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
-  uploadZone.addEventListener('drop', e => {
-    e.preventDefault(); uploadZone.classList.remove('dragover');
-    if (e.dataTransfer.files[0]?.type === 'application/pdf') loadFile(e.dataTransfer.files[0]);
-  });
-}
-
 const pdfCanvas = $('pdf-canvas');
 const overlayCanvas = $('overlay-canvas');
 const sigCanvas = $('sig-canvas');
 const tooltip = $('cursor-tooltip');
+const uploadZone = $('upload-zone');
+const fileInput = $('file-input');
 
 // ---- Upload ----
+function isValidPDF(file) {
+  return file && file.type === 'application/pdf' && file.size > 0 && file.size <= 50 * 1024 * 1024;
+}
+
 uploadZone.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+fileInput.addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f && isValidPDF(f)) loadFile(f);
+  else if (f) alert('Por favor selecciona un archivo PDF válido (máximo 50 MB).');
+});
 uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
 uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
 uploadZone.addEventListener('drop', e => {
   e.preventDefault(); uploadZone.classList.remove('dragover');
-  if (e.dataTransfer.files[0]?.type === 'application/pdf') loadFile(e.dataTransfer.files[0]);
+  const f = e.dataTransfer.files[0];
+  if (f && isValidPDF(f)) loadFile(f);
+  else if (f) alert('Por favor selecciona un archivo PDF válido (máximo 50 MB).');
 });
+
+async function loadFile(file) {
+  try {
+    if (!isValidPDF(file)) return;
+    const buf = await file.arrayBuffer();
+    pdfBytes = new Uint8Array(buf);
+    pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes }).promise;
+    totalPages = pdfDoc.numPages;
+    currentPage = 1;
+    signatures = [];
+    $('page-total').textContent = totalPages;
+    if ($('upload-section')) $('upload-section').classList.add('hidden');
+    $('viewer-section').classList.remove('hidden');
+    await renderPage(currentPage);
+    setStep(2);
+  } catch (err) {
+    console.error('Error cargando PDF:', err);
+    alert('No se pudo cargar el archivo PDF.');
+  }
+}
 
 async function loadDefaultPDF() {
   try {
@@ -506,21 +524,29 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') exitPlaceMod
 // ---- Chips ----
 function updateChips() {
   const container = $('placed-sigs');
-  container.innerHTML = '';
+  container.replaceChildren();
   signatures.forEach((s, i) => {
     const chip = document.createElement('div');
     chip.className = 'sig-chip';
-    chip.innerHTML = `✓ Firma en p.${s.page} <button onclick="removeSig(${i})" title="Quitar">✕</button>`;
+    const label = document.createTextNode('\u2713 Firma en p.' + Number(s.page));
+    const removeBtn = document.createElement('button');
+    removeBtn.title = 'Quitar';
+    removeBtn.textContent = '\u2715';
+    removeBtn.addEventListener('click', () => removeSig(i));
+    chip.appendChild(label);
+    chip.appendChild(removeBtn);
     container.appendChild(chip);
   });
 }
 
-window.removeSig = function(i) {
-  signatures.splice(i, 1);
-  redrawOverlay();
-  updateChips();
-  updateDownload();
-};
+function removeSig(i) {
+  if (i >= 0 && i < signatures.length) {
+    signatures.splice(i, 1);
+    redrawOverlay();
+    updateChips();
+    updateDownload();
+  }
+}
 
 // ---- Steps ----
 function setStep(n) {
@@ -547,7 +573,7 @@ function updateDownload() {
 
 $('download-btn').addEventListener('click', async () => {
   const btn = $('download-btn');
-  btn.disabled = true; btn.innerHTML = '<span>⏳</span> Generando…';
+  btn.disabled = true; btn.textContent = '⏳ Generando…';
   try {
     const { PDFDocument } = PDFLib;
     const doc = await PDFDocument.load(pdfBytes);
@@ -564,28 +590,18 @@ $('download-btn').addEventListener('click', async () => {
     const a = document.createElement('a');
     a.href = url; a.download = 'ACTA_firmada.pdf'; a.click();
     URL.revokeObjectURL(url);
-    btn.innerHTML = '<span>✓</span> ¡Descargado!';
-    setTimeout(() => { btn.innerHTML = '<span>⬇</span> Descargar Acta firmada'; btn.disabled = false; }, 3000);
+    btn.textContent = '✓ ¡Descargado!';
+    setTimeout(() => { btn.textContent = '⬇ Descargar Acta firmada'; btn.disabled = false; }, 3000);
   } catch (err) {
     console.error(err);
-    btn.innerHTML = '<span>⚠</span> Error al generar';
+    btn.textContent = '⚠ Error al generar';
     btn.disabled = false;
   }
 });
 
 window.addEventListener('resize', () => { if (!$('sig-section').classList.contains('hidden')) initSigCanvas(); });
-// Inicialización de eventos protegida
+// Inicialización: carga automática del PDF por defecto
 window.addEventListener('load', () => {
-  const uploadZone = $('upload-zone');
-  const fileInput = $('file-input');
-
-  if (uploadZone && fileInput) {
-    uploadZone.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
-    // ... (resto de eventos de drag & drop)
-  }
-
-  // Ejecutar la carga automática al abrir la página
   loadDefaultPDF();
 });
 </script>
